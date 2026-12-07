@@ -1,0 +1,55 @@
+require github [ user=ufrisk tag=v${PV} ]
+
+SUMMARY="The Memory Process File System - physical memory analysis via a virtual file system"
+DESCRIPTION="
+MemProcFS is an easy and convenient way of accessing physical memory as files
+in a virtual file system. Analysis of memory dumps or live memory no longer
+requires complicated command line tooling - just mount the memory and browse
+processes, handles, modules, registry, the page tables and more as a FUSE
+file system. MemProcFS also exposes its functionality as the 'vmm' shared
+library with a C/C++ API (vmmdll.h).
+"
+
+LICENCES="AGPL-3"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS=""
+
+# vmm.so links against leechcore.so (DT_NEEDED) and the memprocfs FUSE
+# wrapper uses the libfuse 2 API (FUSE_USE_VERSION 30 but the 2.x fuse_main /
+# fuse_mount / fuse_new call signatures), provided by sys-fs/fuse:0.
+DEPENDENCIES="
+    build+run:
+        dev-libs/LeechCore
+        sys-fs/fuse:0
+"
+
+src_prepare() {
+    default
+
+    # The memprocfs Makefile calls a bare "pkg-config" (for libfuse), which does
+    # not know the Exherbo cross/sysroot search paths; use the host-prefixed
+    # wrapper instead.
+    edo sed -e "s:pkg-config:$(exhost --tool-prefix)pkg-config:g" -i memprocfs/Makefile
+
+    # The in-tree Makefiles expect leechcore.so to be present in ./files/ (it is
+    # normally copied from a sibling LeechCore checkout). Provide the one from
+    # the installed dev-libs/LeechCore package instead.
+    edo cp /usr/$(exhost --target)/lib/leechcore.so files/
+}
+
+src_compile() {
+    # vmm.so must be built before the memprocfs FUSE wrapper that links it.
+    emake -C vmm CC="$(exhost --tool-prefix)cc"
+    emake -C memprocfs CC="$(exhost --tool-prefix)cc"
+}
+
+src_install() {
+    # built by the in-tree Makefiles into ../files/
+    dolib.so files/vmm.so
+    dobin files/memprocfs
+
+    # leechcore.h (included by vmmdll.h) is provided by dev-libs/LeechCore
+    insinto /usr/$(exhost --target)/include
+    doins includes/vmmdll.h
+}

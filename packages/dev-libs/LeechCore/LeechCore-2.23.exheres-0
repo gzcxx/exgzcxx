@@ -1,0 +1,40 @@
+require github [ user=ufrisk tag=v${PV} ]
+
+SUMMARY="Physical memory acquisition library"
+DESCRIPTION="
+LeechCore is the physical memory acquisition library used as the memory
+acquisition backend by MemProcFS and PCILeech. It is able to acquire physical
+memory from a wide range of sources - such as raw memory dump files, live
+memory via various drivers, virtual machine memory and PCILeech FPGA hardware
+devices over USB3.
+"
+
+LICENCES="GPL-3"
+SLOT="0"
+PLATFORMS="~amd64"
+MYOPTIONS=""
+
+DEPENDENCIES="
+    build+run:
+        dev-libs/libusb:1
+"
+
+src_prepare() {
+    default
+
+    # The Makefile calls a bare "pkg-config", which does not know the Exherbo
+    # cross/sysroot search paths; use the host-prefixed wrapper instead.
+    edo sed -e "s:pkg-config:$(exhost --tool-prefix)pkg-config:g" -i leechcore/Makefile
+}
+
+src_compile() {
+    emake -C leechcore CC="$(exhost --tool-prefix)cc"
+}
+
+src_install() {
+    # built by the in-tree Makefile into ../files/
+    dolib.so files/leechcore.so
+
+    insinto /usr/$(exhost --target)/include
+    doins includes/leechcore.h
+}
