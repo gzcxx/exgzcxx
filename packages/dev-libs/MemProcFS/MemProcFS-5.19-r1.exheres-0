@@ -1,5 +1,17 @@
 require github [ user=ufrisk tag=v${PV} ]
 
+# info.db (offline symbol/offset database) and libpdbcrust.so (wrapper around
+# the Rust pdb crate, used to fetch and parse Microsoft PDB symbols) are not
+# part of the source tree; they are only shipped in the binary release.
+MY_BIN_PV=5.19.5
+MY_BIN_DATE=20261123
+MY_BIN_TARBALL=MemProcFS_files_and_binaries_v${MY_BIN_PV}-linux_x64-${MY_BIN_DATE}.tar.gz
+
+DOWNLOADS+="
+    https://github.com/ufrisk/MemProcFS/releases/download/v${PV}/${MY_BIN_TARBALL}
+        -> ${PN}-bin-${MY_BIN_PV}-${MY_BIN_DATE}.tar.gz
+"
+
 SUMMARY="The Memory Process File System - physical memory analysis via a virtual file system"
 DESCRIPTION="
 MemProcFS is an easy and convenient way of accessing physical memory as files
@@ -10,7 +22,10 @@ file system. MemProcFS also exposes its functionality as the 'vmm' shared
 library with a C/C++ API (vmmdll.h).
 "
 
-LICENCES="AGPL-3"
+LICENCES="
+    AGPL-3
+    || ( Apache-2.0 MIT ) [[ note = [ libpdbcrust.so ] ]]
+"
 SLOT="0"
 PLATFORMS="~amd64"
 MYOPTIONS=""
@@ -22,7 +37,21 @@ DEPENDENCIES="
     build+run:
         dev-libs/LeechCore
         sys-fs/fuse:0
+    run:
+        dev-libs/openssl:3 [[ note = [ libssl.so.3 for the prebuilt libpdbcrust.so ] ]]
 "
+
+DEFAULT_SRC_PREPARE_PATCHES=(
+    "${FILES}"/${PNV}-symbol-cache-xdg.patch
+)
+
+src_unpack() {
+    unpack ${PN}-${PV}.tar.gz
+
+    edo mkdir "${WORKBASE}"/bin
+    edo tar -xzf "${FETCHEDDIR}"/${PN}-bin-${MY_BIN_PV}-${MY_BIN_DATE}.tar.gz \
+        -C "${WORKBASE}"/bin ./info.db ./libpdbcrust.so ./license_libpdbcrust.txt
+}
 
 src_prepare() {
     default
@@ -52,4 +81,12 @@ src_install() {
     # leechcore.h (included by vmmdll.h) is provided by dev-libs/LeechCore
     insinto /usr/$(exhost --target)/include
     doins includes/vmmdll.h
+
+    # Both are looked up in the directory of vmm.so.
+    insinto /usr/$(exhost --target)/lib
+    doins "${WORKBASE}"/bin/info.db
+    dolib.so "${WORKBASE}"/bin/libpdbcrust.so
+
+    insinto /usr/share/doc/${PNVR}
+    doins "${WORKBASE}"/bin/license_libpdbcrust.txt
 }

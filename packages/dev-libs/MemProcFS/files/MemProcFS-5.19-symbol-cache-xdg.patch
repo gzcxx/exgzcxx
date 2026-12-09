@@ -1,0 +1,55 @@
+Upstream: no, Exherbo specific
+Reason: on Linux the PDB symbol cache defaults to <dir of vmm.so>/Symbols,
+        i.e. /usr/<target>/lib/Symbols (written to as root), else /tmp.
+        Use $XDG_CACHE_HOME/memprocfs/Symbols (~/.cache/...) instead and
+        keep /tmp only as the last resort.
+
+diff --git a/vmm/pdb.c b/vmm/pdb.c
+index 62fd920..0be1a57 100644
+--- a/vmm/pdb.c
++++ b/vmm/pdb.c
+@@ -32,6 +32,9 @@
+ #include "ob/ob.h"
+ #include "ob/ob_tag.h"
+ #include <libpdbcrust.h>
++#if defined(LINUX)
++#include <sys/stat.h>
++#endif /* LINUX */
+ 
+ VOID PDB_PrintError(_In_ VMM_HANDLE H, _In_ LPSTR szErrorMessage1, _In_opt_ LPSTR szErrorMessage2)
+ {
+@@ -1264,11 +1267,33 @@ VOID PDB_Initialize_InitialValues(_In_ VMM_HANDLE H)
+     }
+     H->pdb.szLocal[0] = 0;
+     H->pdb.szServer[0] = 0;
++#if defined(LINUX)
++    // Exherbo: vmm.so lives in the system library directory, which must not be
++    // used as a cache - use $XDG_CACHE_HOME/memprocfs/Symbols or
++    // ~/.cache/memprocfs/Symbols (created if missing) instead.
++    {
++        LPCSTR szCacheBase = getenv("XDG_CACHE_HOME");
++        LPCSTR szCacheSub = "/memprocfs/Symbols";
++        CHAR *psz;
++        if(!szCacheBase || (szCacheBase[0] != '/')) {
++            szCacheBase = getenv("HOME");
++            szCacheSub = "/.cache/memprocfs/Symbols";
++        }
++        if(szCacheBase && (szCacheBase[0] == '/')) {
++            _snprintf_s(H->pdb.szLocal, _countof(H->pdb.szLocal), _TRUNCATE, "%s%s", szCacheBase, szCacheSub);
++            for(psz = H->pdb.szLocal + 1; *psz; psz++) {
++                if(*psz == '/') { *psz = 0; mkdir(H->pdb.szLocal, 0755); *psz = '/'; }
++            }
++            mkdir(H->pdb.szLocal, 0755);
++        }
++    }
++#else
+     // 1: set symbol path to Symbol directory related to 'vmm.so'/'vmm.dylib' folder.
+     Util_GetPathDll(H->pdb.szLocal, H->vmm.hModuleVmmOpt);
+     strncat_s(H->pdb.szLocal, _countof(H->pdb.szLocal), "Symbols", _TRUNCATE);
++#endif /* LINUX */
+     // 2: if directory is not writable - then use /tmp
+-    if(access(H->pdb.szLocal, W_OK)) {
++    if(!H->pdb.szLocal[0] || access(H->pdb.szLocal, W_OK)) {
+         strncpy_s(H->pdb.szLocal, _countof(H->pdb.szLocal), "/tmp", _TRUNCATE);
+     }
+     // 3: set final values:
